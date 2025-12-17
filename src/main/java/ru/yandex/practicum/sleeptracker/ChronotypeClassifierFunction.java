@@ -8,73 +8,87 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 public class ChronotypeClassifierFunction implements Function<List<SleepingSession>, SleepAnalysisResult> {
+
+    private static final LocalTime OWL_SLEEP_TIME = LocalTime.of(23,0);
+    private static final LocalTime OWL_WAKE_TIME = LocalTime.of(9,0);
+    private static final LocalTime LARK_SLEEP_TIME = LocalTime.of(22,0);
+    private static final LocalTime LARK_WAKE_TIME = LocalTime.of(7,0);
+
+    private static final String CHRONOTYPE_OWL = "Сова";
+    private static final String CHRONOTYPE_LARK = "Жаворонок";
+    private static final String CHRONOTYPE_DOVE = "Голубь";
+    private static final String CHRONOTYPE_INSUFFICIENT = "Недостаточно данных";
 
     @Override
     public SleepAnalysisResult apply(List<SleepingSession> sessions) {
         if (sessions == null || sessions.isEmpty()) {
-            return new SleepAnalysisResult("Хронотип", "Недостаточно данных");
+            return new SleepAnalysisResult("Хронотип", CHRONOTYPE_INSUFFICIENT);
         }
 
-        int owl = 0;
-        int lark = 0;
-        int dove = 0;
+        List<String> chronotypes = sessions.stream()
+                .filter(this::isNightSession)
+                .map(this::classifySession)
+                .collect(Collectors.toList());
 
-        for (SleepingSession session : sessions) {
-            if (!isNightSession(session)) {
-                continue;
-            }
-
-            LocalTime bedtime = session.getSleepStart().toLocalTime();
-            LocalTime wakeup = session.getSleepEnd().toLocalTime();
-
-            boolean isOwl = bedtime.isAfter(LocalTime.of(23, 0)) && wakeup.isAfter(LocalTime.of(9, 0));
-            boolean isLark = !bedtime.isAfter(LocalTime.of(22, 0)) && !wakeup.isAfter(LocalTime.of(7, 0));
-
-            if (isOwl) {
-                owl++;
-            } else if (isLark) {
-                lark++;
-            } else {
-                dove++;
-            }
+        if (chronotypes.isEmpty()) {
+            return new SleepAnalysisResult("Хронотип", CHRONOTYPE_INSUFFICIENT);
         }
 
-        if (owl + lark + dove == 0) {
-            return new SleepAnalysisResult("Хронотип", "Недостаточно данных");
+        long ownCount = chronotypes.stream().filter(CHRONOTYPE_OWL::equals).count();
+        long larkCount = chronotypes.stream().filter(CHRONOTYPE_LARK::equals).count();
+        long doveCount = chronotypes.stream().filter(CHRONOTYPE_DOVE::equals).count();
+
+        String resultChronotype;
+
+        if (ownCount > larkCount && ownCount > doveCount) {
+            resultChronotype = CHRONOTYPE_OWL;
+        } else if (larkCount > ownCount && larkCount > doveCount) {
+            resultChronotype = CHRONOTYPE_LARK;
+        } else  {
+            resultChronotype = CHRONOTYPE_DOVE;
         }
 
-        String chronotype;
-        if (owl > lark && owl > dove) {
-            chronotype = "Сова";
-        } else if (lark > owl && lark > dove) {
-            chronotype = "Жаворонок";
-        } else {
-            chronotype = "Голубь";
-        }
-
-        return new SleepAnalysisResult("Хронотип", chronotype);
+        return new SleepAnalysisResult("Хронотип", resultChronotype);
     }
 
     private boolean isNightSession(SleepingSession session) {
         LocalDateTime start = session.getSleepStart();
         LocalDateTime end = session.getSleepEnd();
 
-        // Ночь, соответствующая дню пробуждения
-        LocalDate nightDate = end.toLocalDate();
-        LocalDateTime nightStart = nightDate.atStartOfDay();      // 00:00
-        LocalDateTime nightEnd = nightDate.atTime(6, 0);          // 06:00
+        // Ночь, связанная с днём засыпания
+        LocalDate night1 = start.toLocalDate();
+        LocalDateTime night1Start = night1.atStartOfDay();      // 00:00
+        LocalDateTime night1End = night1.atTime(6, 0);          // 06:00
 
-        if (start.isBefore(nightEnd) && end.isAfter(nightStart)) {
+        if (start.isBefore(night1End) && end.isAfter(night1Start)) {
             return true;
         }
 
-        // Ночь накануне
-        nightDate = nightDate.minusDays(1);
-        nightStart = nightDate.atStartOfDay();
-        nightEnd = nightDate.atTime(6, 0);
+        // Ночь, связанная с днём пробуждения (если сон перешёл через полночь)
+        LocalDate night2 = end.toLocalDate();
+        LocalDateTime night2Start = night2.atStartOfDay();     // 00:00
+        LocalDateTime night2End = night2.atTime(6, 0);         // 06:00
 
-        return start.isBefore(nightEnd) && end.isAfter(nightStart);
+        return start.isBefore(night2End) && end.isAfter(night2Start);
     }
+
+    private String classifySession(SleepingSession session) {
+        LocalTime bedtime = session.getSleepStart().toLocalTime();
+        LocalTime wakeup = session.getSleepEnd().toLocalTime();
+
+        boolean isOwl = bedtime.isAfter(OWL_SLEEP_TIME) && wakeup.isAfter(OWL_WAKE_TIME);
+        boolean isLark = !bedtime.isAfter(LARK_SLEEP_TIME) && !wakeup.isAfter(LARK_WAKE_TIME);
+
+        if (isOwl) {
+            return CHRONOTYPE_OWL;
+        } else if (isLark) {
+            return CHRONOTYPE_LARK;
+        } else {
+            return CHRONOTYPE_DOVE;
+        }
+    }
+
 }
